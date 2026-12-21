@@ -33,8 +33,10 @@ FileSn4p is a browser-encrypted sharing app built on Next.js. It supports secure
 
 ## Architecture
 
-- Frontend: `components/SecureShareApp.tsx`
-- API routes: `app/api/**`
+- Frontend: `src/frontend/components/SecureShareApp.tsx` (rendered via `src/app/page.tsx`)
+- API routes: `src/app/api/**`
+- Backend services: `src/backend/{store,http,validation}.ts`
+- Shared contracts: `src/shared/{constants,types}.ts`
 - State store:
   - Upstash Redis in production
   - In-memory fallback for local dev only
@@ -91,5 +93,5 @@ Set a scheduled job (Vercel Cron or external scheduler) to call this endpoint re
 
 ## Notes
 
-- Legacy Flask files are still present for reference but are not the production runtime path.
-- For current lifecycle and security behavior, see [WORKFLOW.md](./WORKFLOW.md) and [security.md](./security.md).
+- Legacy Flask files are archived under `legacy/flask/` for reference and are not the production Vercel runtime path.
+- For current lifecycle and security behavior, see [WORKFLOW.md](./docs/WORKFLOW.md) and [security.md](./docs/security.md).
