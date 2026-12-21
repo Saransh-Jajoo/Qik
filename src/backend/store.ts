@@ -26,9 +26,16 @@ declare global {
   var __filesn4pMemoryStore: MemoryStore | undefined;
 }
 
-// Support both Vercel auto-generated naming (KV_REST_API) and manual naming (UPSTASH_REDIS_REST)
-const redisUrl = process.env.UPSTASH_REDIS_REST_KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const redisToken = process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// Support Vercel default Upstash naming (KV_REST_API_*), manual naming (UPSTASH_REDIS_REST_*),
+// and legacy custom-prefixed Vercel naming (UPSTASH_REDIS_REST_KV_REST_API_*).
+const redisUrl =
+  process.env.KV_REST_API_URL ||
+  process.env.UPSTASH_REDIS_REST_URL ||
+  process.env.UPSTASH_REDIS_REST_KV_REST_API_URL;
+const redisToken =
+  process.env.KV_REST_API_TOKEN ||
+  process.env.UPSTASH_REDIS_REST_TOKEN ||
+  process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN;
 
 const redis =
   redisUrl && redisToken
@@ -585,10 +592,6 @@ export async function periodicCleanup(): Promise<{ expired: number; staleUsers: 
   return { expired: expiredCount, staleUsers: staleUserCount };
 }
 
-export function isDurableStoreConfigured() {
-  // Check both naming conventions (Vercel auto-generated and manual)
-  const hasUpstashVars =
-    (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) ||
-    (process.env.UPSTASH_REDIS_REST_KV_REST_API_URL && process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN);
-  return hasUpstashVars && !!redis;
+export function isDurableStoreConfigured(): boolean {
+  return Boolean(redisUrl && redisToken && redis);
 }
