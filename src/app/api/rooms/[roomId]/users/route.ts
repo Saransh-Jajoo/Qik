@@ -1,5 +1,5 @@
 import { jsonError, jsonOk } from "@/backend/http";
-import { enforceRateLimit, requireActiveUser } from "@/backend/store";
+import { enforceRateLimit, listUsers } from "@/backend/store";
 import { cleanRoomId } from "@/backend/validation";
 
 export const runtime = "nodejs";
@@ -12,20 +12,20 @@ export async function GET(request: Request, context: { params: Promise<{ roomId:
     const url = new URL(request.url);
     const roomId = cleanRoomId(rawRoomId);
     const currentUserId = url.searchParams.get("userId") || "";
-    const user = await requireActiveUser(roomId, currentUserId);
+    const users = await listUsers(roomId, currentUserId);
 
     return jsonOk({
-      users: [
-        {
-        id: user.id,
-        username: user.username,
-        publicKey: user.publicKey,
-        fingerprint: user.fingerprint,
-        joinedAt: user.joinedAt,
-        lastSeen: user.lastSeen,
-        isSelf: true
-        }
-      ]
+      users: users.map((user) => {
+        const isSelf = user.id === currentUserId;
+        return {
+          id: user.id,
+          username: user.username,
+          publicKey: user.publicKey,
+          fingerprint: user.fingerprint,
+          ...(isSelf ? { joinedAt: user.joinedAt, lastSeen: user.lastSeen } : {}),
+          isSelf
+        };
+      })
     });
   } catch (error) {
     return jsonError(error);

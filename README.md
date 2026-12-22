@@ -18,7 +18,7 @@
   - `time` (time expiry)
 - Time expiry up to **4 hours** from client policy; backend hard-caps to **24 hours**
 - Inbox sender identity with unknown-sender warning
-- No public online user count / no system-wide activity disclosure
+- Active lobby directory visible to joined session members (with live search/filter and fingerprint verification)
 - Logout lifecycle with optional user-data purge
 - Periodic cleanup for expired shares, stale users, orphaned clips, and blob objects
 

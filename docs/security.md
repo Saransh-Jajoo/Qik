@@ -27,7 +27,7 @@ Primary residual risk is operational: if cleanup scheduling is not configured or
 3. **Access control and privacy**
    - Recipient-bound download access checks
    - Active-session checks on sensitive routes
-   - No public global online-user exposure
+   - Active lobby directory restricted to authenticated session members (with fingerprint verification)
    - Inbox shows sender identity and unknown-sender warning state
 
 4. **Cleanup and anti-orphan logic**

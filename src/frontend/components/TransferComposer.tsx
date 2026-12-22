@@ -22,7 +22,7 @@ import {
   UploadCloud,
   X
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FingerprintBadge } from "@/frontend/components/UiPrimitives";
 import { encryptForShare } from "@/frontend/lib/crypto";
 import {
@@ -87,6 +87,7 @@ export default function TransferComposer({
 }: TransferComposerProps) {
   const reduceMotion = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   const [mode, setMode] = useState<ContentType>("file");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -96,9 +97,10 @@ export default function TransferComposer({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [searchResults, setSearchResults] = useState<RecipientUser[]>([]);
+  const [activeUsers, setActiveUsers] = useState<RecipientUser[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(false);
   const [selectedRecipients, setSelectedRecipients] = useState<RecipientUser[]>([]);
 
   const [policyPreset, setPolicyPreset] = useState<PolicyPreset>("single_open");
@@ -207,24 +209,70 @@ export default function TransferComposer({
     setFileError("");
   };
 
+  const fetchActiveUsers = useCallback(async (showLoader = false) => {
+    if (showLoader) setLoadingUsers(true);
+    try {
+      const data = await apiJson<{ users: RecipientUser[] }>(
+        `/api/rooms/${session.roomId}/users?userId=${encodeURIComponent(session.userId)}`
+      );
+      setActiveUsers(data.users.filter((user) => !user.isSelf && user.id !== session.userId));
+      setSearchError("");
+    } catch (error) {
+      if (showLoader) setSearchError(errorMessage(error));
+    } finally {
+      if (showLoader) setLoadingUsers(false);
+    }
+  }, [session.roomId, session.userId]);
+
+  useEffect(() => {
+    fetchActiveUsers();
+    const id = window.setInterval(() => {
+      fetchActiveUsers();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [fetchActiveUsers]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [pickerOpen]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeUsers;
+    return activeUsers.filter((user) => user.username.toLowerCase().includes(q));
+  }, [activeUsers, searchQuery]);
+
   const runSearch = async () => {
     const query = searchQuery.trim();
     setSearchError("");
+    setPickerOpen(true);
+
     if (!query) {
-      setSearchResults([]);
-      setHasSearched(false);
+      await fetchActiveUsers(true);
       return;
     }
 
     setSearching(true);
     try {
+      await fetchActiveUsers(false);
       const data = await apiJson<{ users: RecipientUser[] }>(
         `/api/rooms/${session.roomId}/users/search?q=${encodeURIComponent(query)}&userId=${encodeURIComponent(session.userId)}`
       );
-      setSearchResults(data.users);
-      setHasSearched(true);
       if (data.users.length === 0) {
         setSearchError(`No active handle matching "${query}". Ask them to stay active in the lobby.`);
+      } else {
+        setActiveUsers((prev) => {
+          const map = new Map(prev.map((u) => [u.id, u]));
+          for (const u of data.users) map.set(u.id, u);
+          return Array.from(map.values()).sort((a, b) => a.username.localeCompare(b.username));
+        });
       }
     } catch (error) {
       setSearchError(errorMessage(error));
@@ -388,9 +436,8 @@ export default function TransferComposer({
     setClipboardText("");
     setFileError("");
     setSelectedRecipients([]);
-    setSearchResults([]);
     setSearchQuery("");
-    setHasSearched(false);
+    setPickerOpen(false);
     setSearchError("");
     setStage("idle");
     setUploadPct(null);
@@ -489,45 +536,139 @@ export default function TransferComposer({
             <div className="composer-section-head">
               <div>
                 <h2>Recipients</h2>
-                <p>Search active handles and verify their session fingerprints.</p>
+                <p>Click the search box to view active handles or type to filter.</p>
               </div>
-              {selectedRecipients.length > 0 ? (
-                <span className="count-pill mono">{selectedRecipients.length} selected</span>
-              ) : null}
+              <div className="recipients-head-pills">
+                <span className="active-count-pill mono">
+                  <span className="conn-dot" />
+                  {activeUsers.length} active
+                </span>
+                {selectedRecipients.length > 0 ? (
+                  <span className="count-pill mono">{selectedRecipients.length} selected</span>
+                ) : null}
+              </div>
             </div>
 
-            <div className="recipient-search-row">
-              <div className="search-input-wrap">
-                <Search size={15} className="search-input-icon" />
-                <input
-                  type="text"
-                  className="input input-with-icon"
-                  value={searchQuery}
-                  maxLength={32}
-                  disabled={busy}
-                  placeholder="Search temporary handle…"
-                  onChange={(event) => {
-                    setSearchQuery(event.target.value);
-                    setHasSearched(false);
-                    setSearchError("");
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      runSearch();
-                    }
-                  }}
-                />
+            <div ref={pickerRef} className="recipient-picker-wrap">
+              <div className="recipient-search-row">
+                <div className="search-input-wrap">
+                  <Search size={15} className="search-input-icon" />
+                  <input
+                    type="text"
+                    role="combobox"
+                    className="input input-with-icon"
+                    value={searchQuery}
+                    maxLength={32}
+                    disabled={busy}
+                    placeholder="Click to browse or type a handle…"
+                    aria-autocomplete="list"
+                    aria-expanded={pickerOpen}
+                    aria-controls="active-users-panel"
+                    onFocus={() => {
+                      setPickerOpen(true);
+                      fetchActiveUsers(activeUsers.length === 0);
+                    }}
+                    onClick={() => {
+                      setPickerOpen(true);
+                    }}
+                    onChange={(event) => {
+                      setSearchQuery(event.target.value);
+                      setSearchError("");
+                      setPickerOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        runSearch();
+                      } else if (event.key === "Escape") {
+                        setPickerOpen(false);
+                      }
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy || searching}
+                  onClick={runSearch}
+                >
+                  {searching || loadingUsers ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <Search size={14} />
+                  )}
+                  <span>{searchQuery.trim() ? "Search" : "Refresh"}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy || searching || !searchQuery.trim()}
-                onClick={runSearch}
-              >
-                {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
-                <span>Search</span>
-              </button>
+
+              {pickerOpen ? (
+                <div
+                  id="active-users-panel"
+                  className="active-users-dropdown"
+                  role="listbox"
+                  aria-label="Active lobby users"
+                >
+                  <div className="active-users-dropdown-head">
+                    <span>
+                      {searchQuery.trim()
+                        ? `Matches for "${searchQuery.trim()}"`
+                        : "Active in lobby"}
+                    </span>
+                    <span className="mono">{filteredUsers.length}</span>
+                  </div>
+
+                  {loadingUsers && activeUsers.length === 0 ? (
+                    <div className="active-users-empty">
+                      <Loader2 size={14} className="spin" />
+                      <span>Loading active handles…</span>
+                    </div>
+                  ) : filteredUsers.length > 0 ? (
+                    <ul className="recipient-results-list active-users-list">
+                      {filteredUsers.map((recipient) => {
+                        const isSelected = selectedIds.has(recipient.id);
+                        return (
+                          <li key={recipient.id}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              disabled={busy}
+                              className={`recipient-result-row ${isSelected ? "selected" : ""}`}
+                              onClick={() => toggleRecipient(recipient)}
+                            >
+                              <span className="recipient-avatar">
+                                {recipient.username.slice(0, 1).toUpperCase()}
+                                <span className="avatar-online-dot" aria-hidden="true" />
+                              </span>
+                              <div className="recipient-result-copy">
+                                <div className="recipient-name-line">
+                                  <strong>{recipient.username}</strong>
+                                  <span className="verify-note">
+                                    <ShieldCheck size={12} />
+                                    Verify fingerprint
+                                  </span>
+                                </div>
+                                <FingerprintBadge fingerprint={recipient.fingerprint} compact />
+                              </div>
+                              <span className={`recipient-check ${isSelected ? "checked" : ""}`}>
+                                {isSelected ? <Check size={13} strokeWidth={2.5} /> : null}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <div className="active-users-empty">
+                      <span>
+                        {searchQuery.trim()
+                          ? `No active user matches "${searchQuery.trim()}".`
+                          : "No other active users in the lobby right now."}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : null}
             </div>
 
             {selectedRecipients.length > 0 ? (
@@ -560,43 +701,10 @@ export default function TransferComposer({
               </p>
             ) : null}
 
-            {searchResults.length > 0 ? (
-              <ul className="recipient-results-list">
-                {searchResults.map((recipient) => {
-                  const isSelected = selectedIds.has(recipient.id);
-                  return (
-                    <li key={recipient.id}>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className={`recipient-result-row ${isSelected ? "selected" : ""}`}
-                        onClick={() => toggleRecipient(recipient)}
-                      >
-                        <span className="recipient-avatar">
-                          {recipient.username.slice(0, 1).toUpperCase()}
-                        </span>
-                        <div className="recipient-result-copy">
-                          <div className="recipient-name-line">
-                            <strong>{recipient.username}</strong>
-                            <span className="verify-note">
-                              <ShieldCheck size={12} />
-                              Verify fingerprint
-                            </span>
-                          </div>
-                          <FingerprintBadge fingerprint={recipient.fingerprint} compact />
-                        </div>
-                        <span className={`recipient-check ${isSelected ? "checked" : ""}`}>
-                          {isSelected ? <Check size={13} strokeWidth={2.5} /> : null}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : !hasSearched && selectedRecipients.length === 0 ? (
+            {!pickerOpen && selectedRecipients.length === 0 ? (
               <p className="composer-hint">
-                No public directory is shown. Type a recipient&apos;s handle to find their active
-                session.
+                Click the search field above to browse all active users in the lobby, or start
+                typing to filter.
               </p>
             ) : null}
           </section>
