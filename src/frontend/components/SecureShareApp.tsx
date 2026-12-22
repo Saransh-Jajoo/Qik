@@ -10,7 +10,6 @@ import {
   Clock,
   Copy,
   Download,
-  Eye,
   FileText,
   Inbox,
   LogOut,
@@ -26,15 +25,21 @@ import {
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  APP_NAME,
   CLIP_TYPE,
   CURVE,
+  LEGACY_THEME_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  USERNAME_STORAGE_KEY,
   MAX_CLIPBOARD_TEXT_BYTES,
   MAX_DOWNLOAD_LIMIT,
+  MAX_EXPIRY_MINUTES,
   MAX_EXPIRY_SECONDS,
   MAX_FILE_SIZE_BYTES,
+  MIN_EXPIRY_MINUTES,
   PUBLIC_KEY_TYPE
 } from "@/shared/constants";
-import type { ContentType, DeletionTrigger } from "@/shared/constants";
+import type { ContentType } from "@/shared/constants";
 import type { InboxClip, PublicKeyDoc, RecipientMetadata } from "@/shared/types";
 
 type Theme = "light" | "dark";
@@ -367,10 +372,9 @@ export default function SecureShareApp() {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [clipboardText, setClipboardText] = useState("");
   const [contentType, setContentType] = useState<ContentType>("file");
-  const [deletionTrigger, setDeletionTrigger] = useState<DeletionTrigger>("download");
   const [expiryMode, setExpiryMode] = useState<ExpiryMode>("downloads");
   const [downloadLimit, setDownloadLimit] = useState("1");
-  const [expirySeconds, setExpirySeconds] = useState("3600");
+  const [expiryMinutes, setExpiryMinutes] = useState("60");
   const [searchQuery, setSearchQuery] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
   const [searchResults, setSearchResults] = useState<User[]>([]);
@@ -398,14 +402,18 @@ export default function SecureShareApp() {
   const totalFileSize = useMemo(() => selectedFiles.reduce((sum, f) => sum + f.size, 0), [selectedFiles]);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("filesn4p-theme") as Theme | null;
+    const savedName = window.localStorage.getItem(USERNAME_STORAGE_KEY);
+    if (savedName) setUsername(savedName);
+
+    const saved = (window.localStorage.getItem(THEME_STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY)) as Theme | null;
     const preferred: Theme = saved || (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     setTheme(preferred);
     document.documentElement.dataset.theme = preferred;
 
     const media = window.matchMedia("(prefers-color-scheme: light)");
     const onChange = (event: MediaQueryListEvent) => {
-      if (window.localStorage.getItem("filesn4p-theme")) return;
+      if (window.localStorage.getItem(THEME_STORAGE_KEY) || window.localStorage.getItem(LEGACY_THEME_STORAGE_KEY)) return;
       const next = event.matches ? "light" : "dark";
       setTheme(next);
       document.documentElement.dataset.theme = next;
@@ -418,7 +426,7 @@ export default function SecureShareApp() {
     const next = theme === "dark" ? "light" : "dark";
     setTheme(next);
     document.documentElement.dataset.theme = next;
-    window.localStorage.setItem("filesn4p-theme", next);
+    window.localStorage.setItem(THEME_STORAGE_KEY, next);
   };
 
   const refreshInbox = useCallback(async () => {
@@ -471,6 +479,7 @@ export default function SecureShareApp() {
       });
       setIdentity(nextIdentity);
       setSession(data);
+      window.localStorage.setItem(USERNAME_STORAGE_KEY, username.trim());
       setStatus({
         text: !data.blobConfigured
           ? "Uploads need BLOB_READ_WRITE_TOKEN from Vercel Blob."
@@ -502,7 +511,6 @@ export default function SecureShareApp() {
     setSelectedFiles([]);
     setClipboardText("");
     setContentType("file");
-    setDeletionTrigger("download");
     setSelectedRecipients([]);
     setSearchResults([]);
     setInbox([]);
@@ -696,7 +704,10 @@ export default function SecureShareApp() {
       setSearchResults(data.users);
       setHasSearched(true);
       if (!data.users.length) {
-        setStatus({ text: `No active user found for "${searchQuery.trim()}".`, kind: "error" });
+        const hint = session.durableStore
+          ? "They must be in the lobby with the same name (partial match). Stay active in both tabs."
+          : "Redis is not configured — user search only works on a single server instance in dev.";
+        setStatus({ text: `No active user found for "${searchQuery.trim()}". ${hint}`, kind: "error" });
       } else {
         setStatus({ text: "" });
       }
@@ -733,21 +744,16 @@ export default function SecureShareApp() {
     }
 
     const parsedDownloadLimit = Number(downloadLimit);
-    const parsedExpiry = Number(expirySeconds);
+    const parsedExpiryMinutes = Number(expiryMinutes);
     if (expiryMode === "downloads" && (!Number.isSafeInteger(parsedDownloadLimit) || parsedDownloadLimit < 1 || parsedDownloadLimit > MAX_DOWNLOAD_LIMIT)) {
       setStatus({ text: `Download limit must be between 1 and ${MAX_DOWNLOAD_LIMIT}.`, kind: "error" });
       return;
     }
-    if (expiryMode === "time" && (!Number.isInteger(parsedExpiry) || parsedExpiry < 60 || parsedExpiry > MAX_EXPIRY_SECONDS)) {
-      setStatus({ text: `Expiry must be between 1 minute and ${MAX_EXPIRY_SECONDS / 3600} hours.`, kind: "error" });
-      return;
-    }
-    if ((deletionTrigger === "download" || deletionTrigger === "open" || deletionTrigger === "copy") && expiryMode !== "downloads") {
-      setStatus({ text: "Download/Open/Copy deletion requires Downloads mode.", kind: "error" });
-      return;
-    }
-    if (deletionTrigger === "time" && expiryMode !== "time") {
-      setStatus({ text: "Time deletion requires Time mode.", kind: "error" });
+    if (
+      expiryMode === "time" &&
+      (!Number.isInteger(parsedExpiryMinutes) || parsedExpiryMinutes < MIN_EXPIRY_MINUTES || parsedExpiryMinutes > MAX_EXPIRY_MINUTES)
+    ) {
+      setStatus({ text: `Expiry must be between ${MIN_EXPIRY_MINUTES} and ${MAX_EXPIRY_MINUTES} minutes.`, kind: "error" });
       return;
     }
 
@@ -901,14 +907,10 @@ export default function SecureShareApp() {
           blobDownloadUrl,
           blobPathname,
           expiryMode,
-          deletionTrigger,
-          downloadLimit:
-            deletionTrigger === "download"
-              ? downloadLimit
-              : deletionTrigger === "time"
-                ? "0"
-                : "1",
-          expiresInSeconds: expiryMode === "time" ? parsedExpiry : MAX_EXPIRY_SECONDS
+          downloadLimit: expiryMode === "downloads" ? downloadLimit : "0",
+          ...(expiryMode === "time"
+            ? { expiresInMinutes: parsedExpiryMinutes }
+            : { expiresInSeconds: MAX_EXPIRY_SECONDS })
         })
       });
 
@@ -989,13 +991,12 @@ export default function SecureShareApp() {
     setSelectedFiles([]);
     setClipboardText("");
     setContentType("file");
-    setDeletionTrigger("download");
     setSelectedRecipients([]);
     setSearchResults([]);
     setSearchQuery("");
     setExpiryMode("downloads");
     setDownloadLimit("1");
-    setExpirySeconds("3600");
+    setExpiryMinutes("60");
     setPreparedPayload(null);
     setUploadedBlob(null);
     setIsUploading(false);
@@ -1010,7 +1011,7 @@ export default function SecureShareApp() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <Image src={logo} alt="FileSn4p" width={154} height={42} priority />
+            <Image src={logo} alt={APP_NAME} width={120} height={42} priority />
           </div>
           <div className="nav-actions">
             {session && identity ? (
@@ -1048,8 +1049,8 @@ export default function SecureShareApp() {
                     <ShieldCheck size={16} />
                     Browser encrypted
                   </span>
-                  <h1>FileSn4p</h1>
-                  <p>Private short-lived file transfer for real work: simple enough for anyone to use, strict enough for sensitive handoffs.</p>
+                  <h1>{APP_NAME}</h1>
+                  <p>Quick encrypted handoffs — join the lobby, search a name, send. Gone after downloads or minutes.</p>
                 </div>
                 <div className="feature-stack" aria-label="Security and product details">
                   <div className="feature-row">
@@ -1063,7 +1064,7 @@ export default function SecureShareApp() {
                     <FileText size={22} />
                     <div>
                       <strong>Zero-knowledge storage</strong>
-                      <span>The server stores ciphertext only. Private keys stay in the current browser tab and are never sent to FileSn4p.</span>
+                      <span>The server stores ciphertext only. Private keys stay in this browser tab and are never sent to {APP_NAME}.</span>
                     </div>
                   </div>
                   <div className="feature-row">
@@ -1077,7 +1078,7 @@ export default function SecureShareApp() {
                     <UploadCloud size={22} />
                     <div>
                       <strong>Self-destructing access</strong>
-                      <span>Choose a download limit (up to 5) or a time limit (up to 4 hours). Delete after open, copy, download, or time.</span>
+                      <span>Delete after a set number of downloads (up to 5), or after a number of minutes (up to 4 hours).</span>
                     </div>
                   </div>
                   <div className="feature-row">
@@ -1109,7 +1110,7 @@ export default function SecureShareApp() {
                 </div>
                 <button className="button" type="submit" disabled={busy || !username.trim()}>
                   <ShieldCheck size={18} />
-                  Enter FileSn4p
+                  Enter {APP_NAME}
                 </button>
                 <p className={`status ${status.kind || ""}`} role="status" aria-live="polite">
                   {status.text}
@@ -1276,97 +1277,34 @@ export default function SecureShareApp() {
                             </div>
                           )}
 
-                          {/* Deletion trigger */}
                           <div className="policy-box">
-                            <label className="field-label">Delete after</label>
-                            <div className="policy-switch" role="radiogroup" aria-label="Deletion trigger">
-                              <button
-                                className={`policy-choice ${deletionTrigger === "download" ? "active" : ""}`}
-                                type="button"
-                                role="radio"
-                                aria-checked={deletionTrigger === "download"}
-                                onClick={() => {
-                                  setDeletionTrigger("download");
-                                  setExpiryMode("downloads");
-                                }}
-                              >
-                                <Download size={14} />
-                                Download
-                              </button>
-                              <button
-                                className={`policy-choice ${deletionTrigger === "open" ? "active" : ""}`}
-                                type="button"
-                                role="radio"
-                                aria-checked={deletionTrigger === "open"}
-                                onClick={() => {
-                                  setDeletionTrigger("open");
-                                  setExpiryMode("downloads");
-                                }}
-                              >
-                                <Eye size={14} />
-                                Open
-                              </button>
-                              <button
-                                className={`policy-choice ${deletionTrigger === "copy" ? "active" : ""}`}
-                                type="button"
-                                role="radio"
-                                aria-checked={deletionTrigger === "copy"}
-                                onClick={() => {
-                                  setDeletionTrigger("copy");
-                                  setExpiryMode("downloads");
-                                }}
-                              >
-                                <Copy size={14} />
-                                Copy
-                              </button>
-                              <button
-                                className={`policy-choice ${deletionTrigger === "time" ? "active" : ""}`}
-                                type="button"
-                                role="radio"
-                                aria-checked={deletionTrigger === "time"}
-                                onClick={() => {
-                                  setDeletionTrigger("time");
-                                  setExpiryMode("time");
-                                }}
-                              >
-                                <Clock size={14} style={{ display: "inline", verticalAlign: "middle" }} />
-                                Time
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Expiry policy */}
-                          <div className="policy-box">
+                            <label className="field-label">When to delete</label>
                             <div className="policy-switch" role="radiogroup" aria-label="Expiry policy">
                               <button
                                 className={`policy-choice ${expiryMode === "downloads" ? "active" : ""}`}
                                 type="button"
                                 role="radio"
                                 aria-checked={expiryMode === "downloads"}
-                                onClick={() => {
-                                  setExpiryMode("downloads");
-                                  if (deletionTrigger === "time") setDeletionTrigger("download");
-                                }}
+                                onClick={() => setExpiryMode("downloads")}
                               >
-                                Downloads
+                                <Download size={14} />
+                                After downloads
                               </button>
                               <button
                                 className={`policy-choice ${expiryMode === "time" ? "active" : ""}`}
                                 type="button"
                                 role="radio"
                                 aria-checked={expiryMode === "time"}
-                                onClick={() => {
-                                  setExpiryMode("time");
-                                  if (deletionTrigger !== "time") setDeletionTrigger("time");
-                                }}
+                                onClick={() => setExpiryMode("time")}
                               >
-                                Time
+                                <Clock size={14} />
+                                After minutes
                               </button>
                             </div>
 
                             {expiryMode === "downloads" ? (
                               <div className="field">
-                                <label htmlFor="downloadLimit">Download limit</label>
+                                <label htmlFor="downloadLimit">Number of downloads</label>
                                 <input
                                   id="downloadLimit"
                                   className="number-input"
@@ -1378,23 +1316,23 @@ export default function SecureShareApp() {
                                   type="number"
                                   onChange={(event) => setDownloadLimit(event.target.value)}
                                 />
-                                <p className="hint-text">1 to {MAX_DOWNLOAD_LIMIT} downloads. Access ends after this many.</p>
+                                <p className="hint-text">1–{MAX_DOWNLOAD_LIMIT}. Each recipient open counts as one download (max {MAX_EXPIRY_MINUTES}m hard cap).</p>
                               </div>
                             ) : (
                               <div className="field">
-                                <label htmlFor="expirySeconds">Expiry time (seconds)</label>
+                                <label htmlFor="expiryMinutes">Number of minutes</label>
                                 <input
-                                  id="expirySeconds"
+                                  id="expiryMinutes"
                                   className="number-input"
-                                  value={expirySeconds}
-                                  min={60}
-                                  max={MAX_EXPIRY_SECONDS}
-                                  step={60}
+                                  value={expiryMinutes}
+                                  min={MIN_EXPIRY_MINUTES}
+                                  max={MAX_EXPIRY_MINUTES}
+                                  step={1}
                                   inputMode="numeric"
                                   type="number"
-                                  onChange={(event) => setExpirySeconds(event.target.value)}
+                                  onChange={(event) => setExpiryMinutes(event.target.value)}
                                 />
-                                <p className="hint-text">1 minute to {MAX_EXPIRY_SECONDS / 3600} hours.</p>
+                                <p className="hint-text">{MIN_EXPIRY_MINUTES} to {MAX_EXPIRY_MINUTES} minutes ({MAX_EXPIRY_MINUTES / 60} hours max).</p>
                               </div>
                             )}
                           </div>
@@ -1542,8 +1480,6 @@ export default function SecureShareApp() {
                                   {clip.expiryMode === "time"
                                     ? `expires in ${formatTimeLeft(clip.expiresAt)}`
                                     : `${clip.viewsLeft} download${clip.viewsLeft === 1 ? "" : "s"} left`}
-                                  {" | "}
-                                  delete after {clip.deletionTrigger}
                                 </span>
                               </div>
                               <div className="inbox-actions">

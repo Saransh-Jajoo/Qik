@@ -226,6 +226,7 @@ async function hydrateUsers(roomId: string) {
 
 function effectiveDownloadLimit(trigger: DeletionTrigger, requestedLimit: number) {
   if (trigger === "time") return 0;
+  // Legacy open/copy shares behave like a single-use download cap.
   if (trigger === "open" || trigger === "copy") return 1;
   return requestedLimit;
 }

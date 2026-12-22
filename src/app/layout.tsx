@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "@/app/globals.css";
 
 export const metadata: Metadata = {
-  title: "FileSn4p | Secure File Transfer",
-  description: "Encrypted, expiring file sharing for active recipients.",
+  title: "qik | quick encrypted share",
+  description: "Type fast. Share files or text in the lobby. Short-lived, browser-encrypted.",
   icons: {
     icon: "/favicon.svg"
   }
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script dangerouslySetInnerHTML={{
           __html: `
             (function() {
-              const saved = localStorage.getItem('filesn4p-theme');
+              const saved = localStorage.getItem('qik-theme') || localStorage.getItem('filesn4p-theme');
               const theme = saved || 'dark';
               document.documentElement.dataset.theme = theme;
             })();

@@ -7,7 +7,9 @@ import {
   MAX_FILE_SIZE_BYTES,
   MAX_RECIPIENTS,
   MIN_DOWNLOAD_LIMIT,
+  MIN_EXPIRY_MINUTES,
   MIN_EXPIRY_SECONDS,
+  MAX_EXPIRY_MINUTES,
   PUBLIC_KEY_TYPE
 } from "@/shared/constants";
 import type { ContentType, DeletionTrigger, ExpiryMode } from "@/shared/constants";
@@ -103,6 +105,15 @@ export function validateExpirySeconds(value: unknown) {
     throw new ApiError(`Expiry must be between 1 minute and ${MAX_EXPIRY_SECONDS / 3600} hours.`);
   }
   return parsed;
+}
+
+export function validateExpiryMinutes(value: unknown) {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed)) throw new ApiError("Expiry must be a whole number of minutes.");
+  if (parsed < MIN_EXPIRY_MINUTES || parsed > MAX_EXPIRY_MINUTES) {
+    throw new ApiError(`Expiry must be between ${MIN_EXPIRY_MINUTES} minute and ${MAX_EXPIRY_MINUTES / 60} hours.`);
+  }
+  return parsed * 60;
 }
 
 export function validateFileSize(size: unknown) {

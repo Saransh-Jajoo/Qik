@@ -1,4 +1,7 @@
-export const APP_NAME = "FileSn4p";
+export const APP_NAME = "qik";
+export const THEME_STORAGE_KEY = "qik-theme";
+export const LEGACY_THEME_STORAGE_KEY = "filesn4p-theme";
+export const USERNAME_STORAGE_KEY = "qik-username";
 export const PUBLIC_LOBBY_ID = "LOBBY1";
 
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
@@ -10,6 +13,8 @@ export const MIN_DOWNLOAD_LIMIT = 1;
 export const MAX_DOWNLOAD_LIMIT = 5;
 export const MIN_EXPIRY_SECONDS = 60;
 export const MAX_EXPIRY_SECONDS = 4 * 60 * 60; // 4 hours
+export const MIN_EXPIRY_MINUTES = MIN_EXPIRY_SECONDS / 60;
+export const MAX_EXPIRY_MINUTES = MAX_EXPIRY_SECONDS / 60;
 export const BACKEND_MAX_TTL_SECONDS = 24 * 60 * 60; // 24-hour hard backend ceiling
 
 export const ACTIVE_USER_SECONDS = 45;

@@ -8,16 +8,16 @@ import {
   validateBlobUrl,
   validateClipboardCiphertext,
   validateContentType,
-  validateDeletionTrigger,
   validateDownloadLimit,
   validateExpiryMode,
+  validateExpiryMinutes,
   validateExpirySeconds,
   validateFiles,
   validateMetadata,
   validateRecipients,
   validateTotalSize
 } from "@/backend/validation";
-import { ENCRYPTION_OVERHEAD_BYTES, MAX_FILE_SIZE_BYTES } from "@/shared/constants";
+import { ENCRYPTION_OVERHEAD_BYTES, MAX_EXPIRY_SECONDS, MAX_FILE_SIZE_BYTES } from "@/shared/constants";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,8 +44,8 @@ export async function POST(request: Request, context: { params: Promise<{ roomId
     const roomId = cleanRoomId(rawRoomId);
     const senderId = String(payload.senderId || "");
     const contentType = validateContentType(payload.contentType);
-    const deletionTrigger = validateDeletionTrigger(payload.deletionTrigger);
     const expiryMode = validateExpiryMode(payload.expiryMode);
+    const deletionTrigger = expiryMode === "time" ? "time" : "download";
 
     const recipientsPayload = validateRecipients(payload.recipients);
     const recipients = recipientsPayload.map((recipient) => {
@@ -79,17 +79,6 @@ export async function POST(request: Request, context: { params: Promise<{ roomId
       throw new ApiError("At least one file is required for file+clipboard shares.");
     }
 
-    // Policy consistency
-    if (deletionTrigger === "time" && expiryMode !== "time") {
-      throw new ApiError("Time deletion requires time expiry mode.");
-    }
-    if ((deletionTrigger === "open" || deletionTrigger === "copy") && expiryMode !== "downloads") {
-      throw new ApiError("Open/Copy deletion requires downloads mode.");
-    }
-    if (deletionTrigger === "download" && expiryMode !== "downloads") {
-      throw new ApiError("Download deletion requires downloads mode.");
-    }
-
     // Validate total size (files + clipboard combined)
     const sizeBytes = Number(payload.sizeBytes) || 0;
     validateTotalSize(sizeBytes);
@@ -114,8 +103,14 @@ export async function POST(request: Request, context: { params: Promise<{ roomId
       blobPathname = validateBlobPathname(payload.blobPathname, roomId);
     }
 
-    const downloadLimit =
-      deletionTrigger === "download" ? validateDownloadLimit(payload.downloadLimit) : deletionTrigger === "time" ? 0 : 1;
+    const downloadLimit = expiryMode === "downloads" ? validateDownloadLimit(payload.downloadLimit) : 0;
+
+    const expiresInSeconds =
+      expiryMode === "time"
+        ? payload.expiresInMinutes != null
+          ? validateExpiryMinutes(payload.expiresInMinutes)
+          : validateExpirySeconds(payload.expiresInSeconds)
+        : validateExpirySeconds(payload.expiresInSeconds ?? MAX_EXPIRY_SECONDS);
 
     const share = await createShare({
       roomId,
@@ -130,7 +125,7 @@ export async function POST(request: Request, context: { params: Promise<{ roomId
       blobUrl,
       blobDownloadUrl,
       blobPathname,
-      expiresInSeconds: validateExpirySeconds(payload.expiresInSeconds),
+      expiresInSeconds,
       expiryMode,
       deletionTrigger,
       downloadLimit
