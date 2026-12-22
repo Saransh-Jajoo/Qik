@@ -10,6 +10,7 @@ import {
 } from "@/shared/constants";
 import type { ContentType, DeletionTrigger, ExpiryMode } from "@/shared/constants";
 import type { ClipRecord, FileInfo, InboxClip, PublicKeyDoc, RecipientMetadata, ShareRecord, UserRecord } from "@/shared/types";
+import { isUsableUpstashRedis } from "@/backend/env";
 import { ApiError, nowSeconds } from "@/backend/validation";
 
 type StoredValue<T> = {
@@ -37,13 +38,12 @@ const redisToken =
   process.env.UPSTASH_REDIS_REST_TOKEN ||
   process.env.UPSTASH_REDIS_REST_KV_REST_API_TOKEN;
 
-const redis =
-  redisUrl && redisToken
-    ? new Redis({
-        url: redisUrl,
-        token: redisToken
-      })
-    : null;
+const redis = isUsableUpstashRedis(redisUrl, redisToken)
+  ? new Redis({
+      url: redisUrl!,
+      token: redisToken!
+    })
+  : null;
 
 const memory =
   globalThis.__filesn4pMemoryStore ??
@@ -594,5 +594,5 @@ export async function periodicCleanup(): Promise<{ expired: number; staleUsers: 
 }
 
 export function isDurableStoreConfigured(): boolean {
-  return Boolean(redisUrl && redisToken && redis);
+  return Boolean(redis);
 }

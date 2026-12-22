@@ -38,8 +38,7 @@ export async function POST(request: Request) {
             userId: payload.userId
           })
         };
-      },
-      onUploadCompleted: async () => undefined
+      }
     });
 
     return NextResponse.json(response, {

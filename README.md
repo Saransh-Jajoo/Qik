@@ -1,6 +1,6 @@
-# qik
+# quikk
 
-**qik** is a browser-encrypted sharing app built on Next.js. It supports secure transfer of files, clipboard text, or both in one share, with per-share lifecycle controls and automatic cleanup.
+**quikk** ([quikk.vercel.app](https://quikk.vercel.app)) is a browser-encrypted sharing app built on Next.js. It supports secure transfer of files, clipboard text, or both in one share, with per-share lifecycle controls and automatic cleanup.
 
 ## Core Capabilities
 

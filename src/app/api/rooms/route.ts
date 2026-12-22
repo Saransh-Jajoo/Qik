@@ -1,4 +1,5 @@
 import { jsonError, jsonOk, readJson } from "@/backend/http";
+import { isBlobConfigured } from "@/backend/env";
 import { createUser, enforceRateLimit, isDurableStoreConfigured } from "@/backend/store";
 import { validateFingerprint, validatePublicKey, validateUsername } from "@/backend/validation";
 
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
       userId: user.id,
       username: user.username,
       durableStore: isDurableStoreConfigured(),
-      blobConfigured: Boolean(process.env.BLOB_READ_WRITE_TOKEN)
+      blobConfigured: isBlobConfigured()
     });
   } catch (error) {
     return jsonError(error);

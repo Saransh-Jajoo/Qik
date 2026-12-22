@@ -1,7 +1,10 @@
-export const APP_NAME = "qik";
-export const THEME_STORAGE_KEY = "qik-theme";
-export const LEGACY_THEME_STORAGE_KEY = "filesn4p-theme";
-export const USERNAME_STORAGE_KEY = "qik-username";
+export const APP_NAME = "qikk";
+export const APP_URL = "https://quikk.vercel.app";
+export const GITHUB_URL = "https://github.com/Saransh-Jajoo/Filesn4p";
+export const THEME_STORAGE_KEY = "qikk-theme";
+export const LEGACY_THEME_STORAGE_KEYS = ["quikk-theme", "qik-theme", "filesn4p-theme"] as const;
+export const USERNAME_STORAGE_KEY = "qikk-username";
+export const LEGACY_USERNAME_STORAGE_KEYS = ["quikk-username", "qik-username"] as const;
 export const PUBLIC_LOBBY_ID = "LOBBY1";
 
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
